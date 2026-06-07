@@ -1,0 +1,252 @@
+version: "3.8"
+
+services:
+  # 1. Databases
+  db:
+    image: postgres:15-alpine
+    container_name: aegis-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: secure_bank
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - aegis-network
+
+  mongo:
+    image: mongo:6.0
+    container_name: aegis-mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodata:/data/db
+    networks:
+      - aegis-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: aegis-redis
+    ports:
+      - "6379:6379"
+    #command: redis-server --pubsub-event-bits Kx
+    volumes:
+      - redisdata:/data
+    networks:
+      - aegis-network
+
+  # 2. ELK Stack (Centralized logging & search)
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.2
+    container_name: aegis-elasticsearch
+    ports:
+      - "9200:9200"
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    volumes:
+      - elasticdata:/usr/share/elasticsearch/data
+    networks:
+      - aegis-network
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.13.2
+    container_name: aegis-kibana
+    ports:
+      - "5601:5601"
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    depends_on:
+      - elasticsearch
+    networks:
+      - aegis-network
+
+  # 3. Custom Microservices (Express Apps)
+  gateway:
+    build:
+      context: ../
+      dockerfile: ./services/gateway/Dockerfile
+    container_name: aegis-gateway
+    ports:
+      - "5000:5000"
+    environment:
+      - PORT=5000
+      - DB_HOST=db
+      - REDIS_URL=redis://redis:6379
+      - AUTH_SERVICE_URL=http://auth-service:5001
+      - BANKING_SERVICE_URL=http://banking-service:5002
+      - TRANSACTION_SERVICE_URL=http://transaction-service:5003
+      - FRAUD_SERVICE_URL=http://fraud-service:5004
+      - NOTIFICATION_SERVICE_URL=http://notification-service:5005
+      - LOGGING_SERVICE_URL=http://logging-service:5006
+      - ANALYTICS_SERVICE_URL=http://analytics-service:5007
+      - ADMIN_SERVICE_URL=http://admin-service:5008
+    depends_on:
+      - redis
+      - db
+    networks:
+      - aegis-network
+
+  auth-service:
+    build:
+      context: ../
+      dockerfile: ./services/auth-service/Dockerfile
+    container_name: aegis-auth
+    ports:
+      - "5001:5001"
+    environment:
+      - PORT=5001
+      - DB_HOST=db
+      - REDIS_URL=redis://redis:6379
+      - FRAUD_SERVICE_URL=http://fraud-service:5004
+      - JWT_SECRET=super_secure_banking_secret_key_1042
+    depends_on:
+      - redis
+      - db
+    networks:
+      - aegis-network
+
+  banking-service:
+    build:
+      context: ../
+      dockerfile: ./services/banking-service/Dockerfile
+    container_name: aegis-banking
+    ports:
+      - "5002:5002"
+    environment:
+      - PORT=5002
+      - DB_HOST=db
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - db
+      - redis
+    networks:
+      - aegis-network
+
+  transaction-service:
+    build:
+      context: ../
+      dockerfile: ./services/transaction-service/Dockerfile
+    container_name: aegis-transaction
+    ports:
+      - "5003:5003"
+    environment:
+      - PORT=5003
+      - DB_HOST=db
+      - REDIS_URL=redis://redis:6379
+      - FRAUD_SERVICE_URL=http://fraud-service:5004
+    depends_on:
+      - db
+      - redis
+    networks:
+      - aegis-network
+
+  fraud-service:
+    build:
+      context: ../
+      dockerfile: ./services/fraud-service/Dockerfile
+    container_name: aegis-fraud
+    ports:
+      - "5004:5004"
+    environment:
+      - PORT=5004
+      - DB_HOST=db
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - db
+      - redis
+    networks:
+      - aegis-network
+
+  notification-service:
+    build:
+      context: ../
+      dockerfile: ./services/notification-service/Dockerfile
+    container_name: aegis-notification
+    ports:
+      - "5005:5005"
+    environment:
+      - PORT=5005
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - redis
+    networks:
+      - aegis-network
+
+  logging-service:
+    build:
+      context: ../
+      dockerfile: ./services/logging-service/Dockerfile
+    container_name: aegis-logging
+    ports:
+      - "5006:5006"
+    environment:
+      - PORT=5006
+      - MONGO_URI=mongodb://mongo:27017/secure_bank
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - mongo
+      - redis
+    networks:
+      - aegis-network
+
+  analytics-service:
+    build:
+      context: ../
+      dockerfile: ./services/analytics-service/Dockerfile
+    container_name: aegis-analytics
+    ports:
+      - "5007:5007"
+    environment:
+      - PORT=5007
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - redis
+    networks:
+      - aegis-network
+
+  admin-service:
+    build:
+      context: ../
+      dockerfile: ./services/admin-service/Dockerfile
+    container_name: aegis-admin
+    ports:
+      - "5008:5008"
+    environment:
+      - PORT=5008
+      - DB_HOST=db
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - db
+      - redis
+    networks:
+      - aegis-network
+
+  # 4. Frontend Next.js Client
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    container_name: aegis-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_SOCKET_URL=http://localhost:5007
+    depends_on:
+      - gateway
+    networks:
+      - aegis-network
+
+networks:
+  aegis-network:
+    driver: bridge
+
+volumes:
+  pgdata:
+  mongodata:
+  redisdata:
+  elasticdata:

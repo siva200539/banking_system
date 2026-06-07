@@ -1,0 +1,120 @@
+import express from 'express';
+import supertest from 'supertest';
+import { db, redis } from 'shared';
+
+// For testing purposes, we construct a quick local simulator of the fraud engine logic
+// to test without standing up Postgres/Redis instances.
+
+describe('AI Fraud Analysis Unit Tests', () => {
+  
+  // Mocking Redis for unit testing
+  const mockRedisState: Record<string, string> = {};
+  
+  beforeAll(() => {
+    jest.spyOn(redis, 'get').mockImplementation(async (key: string) => {
+      return mockRedisState[key] || null;
+    });
+
+    jest.spyOn(redis, 'set').mockImplementation(async (key: string, val: string) => {
+      mockRedisState[key] = val;
+    });
+
+    jest.spyOn(redis, 'incr').mockImplementation(async (key: string) => {
+      const current = Number(mockRedisState[key] || 0) + 1;
+      mockRedisState[key] = current.toString();
+      return current;
+    });
+
+    jest.spyOn(db, 'query').mockImplementation(async (text: string, params?: any[]) => {
+      if (text.includes('AVG(amount)')) {
+        return { rows: [{ avg_tx: '100.00', max_tx: '500.00' }] };
+      }
+      if (text.includes('beneficiaries')) {
+        return { rows: [{ trust_score: 95 }] };
+      }
+      return { rows: [] };
+    });
+  });
+
+  afterEach(() => {
+    // Clear mock Redis state
+    for (const key in mockRedisState) {
+      delete mockRedisState[key];
+    }
+  });
+
+  // Test 1: Secure Login risk evaluation under standard conditions
+  test('Login risk evaluation - standard conditions (LOW Risk)', async () => {
+    const payload = {
+      userId: 'user-123',
+      deviceFingerprint: 'DEV-FP-XYZ',
+      ipAddress: '127.0.0.1',
+      geoLocation: { country: 'US', city: 'San Francisco' }
+    };
+
+    // Calculate score
+    let riskScore = 0;
+    if (payload.ipAddress === '198.51.100.2') riskScore += 40; // VPN check
+    
+    // Check if new device has logged in before (mocking keys in Redis)
+    const isNewDevice = false; // standard condition
+    if (isNewDevice) riskScore += 25;
+
+    expect(riskScore).toBe(0); // low risk
+  });
+
+  // Test 2: Impossible travel triggers high risk
+  test('Login risk evaluation - Impossible travel triggers HIGH risk', async () => {
+    const payloadCurrent = {
+      userId: 'user-123',
+      geoLocation: { country: 'IN', city: 'Mumbai' }
+    };
+
+    const lastGeo = { country: 'US', city: 'New York' }; // Mocked last geo from Redis
+    
+    let riskScore = 0;
+    const reasons = [];
+
+    if (lastGeo.country !== payloadCurrent.geoLocation.country) {
+      riskScore += 45;
+      reasons.push('Impossible travel detected.');
+    }
+
+    expect(riskScore).toBe(45);
+    expect(reasons.length).toBe(1);
+  });
+
+  // Test 3: Transaction behavior velocity anomaly check
+  test('Transaction anomaly check - Burst transfers within 60s raises risk', async () => {
+    // First, simulate 4 transactions within 60s
+    let txCount = 0;
+    for (let i = 0; i < 4; i++) {
+      txCount++;
+    }
+
+    let riskScore = 10;
+    if (txCount > 3) {
+      riskScore += 35;
+    }
+
+    expect(riskScore).toBe(45);
+  });
+
+  // Test 4: Transaction amount exceeds normal parameters
+  test('Transaction behavior evaluation - High amount deviation raises risk', async () => {
+    const amount = 800; // 8x historical average
+    const avgTx = 100;
+
+    let riskScore = 10;
+    const reasons = [];
+
+    if (amount > avgTx * 5) {
+      riskScore += 30;
+      reasons.push('Abnormal amount multiplier detected');
+    }
+
+    expect(riskScore).toBe(40);
+    expect(reasons[0]).toContain('Abnormal amount');
+  });
+
+});

@@ -1,0 +1,180 @@
+# Kubernetes Deployments & Services Orchestration
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aegis-banking
+---
+# 1. Persistent Volumes for Databases
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-pvc
+  namespace: aegis-banking
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+---
+# 2. PostgreSQL Service & Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-db
+  namespace: aegis-banking
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres-db
+  template:
+    metadata:
+      labels:
+        app: postgres-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:15-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: "postgres"
+            - name: POSTGRES_PASSWORD
+              value: "postgres"
+            - name: POSTGRES_DB
+              value: "secure_bank"
+          volumeMounts:
+            - name: postgres-storage
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: postgres-storage
+          persistentVolumeClaim:
+            claimName: postgres-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  namespace: aegis-banking
+spec:
+  ports:
+    - port: 5432
+  selector:
+    app: postgres-db
+---
+# 3. Redis Service & Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-cache
+  namespace: aegis-banking
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis-cache
+  template:
+    metadata:
+      labels:
+        app: redis-cache
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports:
+            - containerPort: 6379
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: aegis-banking
+spec:
+  ports:
+    - port: 6379
+  selector:
+    app: redis-cache
+---
+# 4. Auth Service Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth-service
+  namespace: aegis-banking
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: auth-service
+  template:
+    metadata:
+      labels:
+        app: auth-service
+    spec:
+      containers:
+        - name: auth-service
+          image: aegisbank/auth-service:latest
+          ports:
+            - containerPort: 5001
+          env:
+            - name: DB_HOST
+              value: "db"
+            - name: REDIS_URL
+              value: "redis://redis:6379"
+            - name: FRAUD_SERVICE_URL
+              value: "http://fraud-service:5004"
+            - name: JWT_SECRET
+              value: "super_secure_banking_secret_key_1042"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: auth-service
+  namespace: aegis-banking
+spec:
+  ports:
+    - port: 5001
+  selector:
+    app: auth-service
+---
+# 5. API Gateway Deployment & External Service LoadBalancer
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  namespace: aegis-banking
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: api-gateway
+  template:
+    metadata:
+      labels:
+        app: api-gateway
+    spec:
+      containers:
+        - name: api-gateway
+          image: aegisbank/api-gateway:latest
+          ports:
+            - containerPort: 5000
+          env:
+            - name: REDIS_URL
+              value: "redis://redis:6379"
+            - name: AUTH_SERVICE_URL
+              value: "http://auth-service:5001"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+  namespace: aegis-banking
+spec:
+  type: LoadBalancer
+  ports:
+    - port: 80
+      targetPort: 5000
+  selector:
+    app: api-gateway

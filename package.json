@@ -1,0 +1,31 @@
+{
+  "name": "secure-banking-platform",
+  "version": "1.0.0",
+  "description": "Enterprise AI-Powered Secure Banking Platform",
+  "private": true,
+  "workspaces": [
+    "services/*",
+    "frontend"
+  ],
+  "scripts": {
+    "install-all": "npm install && npm run install-services",
+    "install-services": "npm run bootstrap --workspaces",
+    "dev:gateway": "nodemon --watch services/gateway/src -e ts,json --exec ts-node services/gateway/src/index.ts",
+    "dev:auth": "nodemon --watch services/auth-service/src -e ts,json --exec ts-node services/auth-service/src/index.ts",
+    "dev:banking": "nodemon --watch services/banking-service/src -e ts,json --exec ts-node services/banking-service/src/index.ts",
+    "dev:transaction": "nodemon --watch services/transaction-service/src -e ts,json --exec ts-node services/transaction-service/src/index.ts",
+    "dev:fraud": "nodemon --watch services/fraud-service/src -e ts,json --exec ts-node services/fraud-service/src/index.ts",
+    "dev:notification": "nodemon --watch services/notification-service/src -e ts,json --exec ts-node services/notification-service/src/index.ts",
+    "dev:logging": "nodemon --watch services/logging-service/src -e ts,json --exec ts-node services/logging-service/src/index.ts",
+    "dev:analytics": "nodemon --watch services/analytics-service/src -e ts,json --exec ts-node services/analytics-service/src/index.ts",
+    "dev:admin": "nodemon --watch services/admin-service/src -e ts,json --exec ts-node services/admin-service/src/index.ts",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "dev:all": "concurrently \"npm run dev:gateway\" \"npm run dev:auth\" \"npm run dev:banking\" \"npm run dev:transaction\" \"npm run dev:fraud\" \"npm run dev:notification\" \"npm run dev:logging\" \"npm run dev:analytics\" \"npm run dev:admin\" \"npm run dev:frontend\""
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "nodemon": "^3.1.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.4.5"
+  }
+}
